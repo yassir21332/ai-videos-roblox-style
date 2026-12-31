@@ -10,9 +10,6 @@ jobs:
   video:
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    defaults:
-      run:
-        working-directory: v3d
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,4 +25,4 @@ jobs:
         if: always()
         with:
           name: video
-          path: v3d/out/
+          path: out/
