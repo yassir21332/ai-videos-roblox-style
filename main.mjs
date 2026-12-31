@@ -27,9 +27,14 @@ const voices = {
 
 // 1. Gemini writes the story
 console.log('Gemini is writing the story');
-const script = await askJSON(`Write an original vertical Roblox-style short film of about 60 seconds, 8 or 9 scenes.
+const { camera: _, ...guide } = style;
+const seconds = style.pacing.total_seconds;
+const script = await askJSON(`Write an original vertical Roblox-style short film of about ${seconds} seconds, exactly ${style.pacing.scene_count} scenes.
 STORY IDEA: ${subject}
-Follow the idea closely and tell it completely, with a real ending. About 120 spoken words in total.
+STYLE GUIDE: ${JSON.stringify(guide)}
+Copy the hook, beats, tone, sentence style and ending of the style guide, but with a new story about the idea.
+The first line is spoken by the narrator and follows this formula exactly: ${style.hook.formula}
+About ${Math.round(seconds * style.script_rules.words_per_second)} spoken words in total. Every scene is in bright daytime, even if the style guide says dark.
 Speakers allowed: ${Object.keys(voices).join(', ')}.
 Sound effects allowed: swing, hit, boom, roar, power, win. "at" is the moment inside the scene from 0 to 1.
 Return JSON: {"title": "", "characters": "look of each character", "scenes": [{"action": "detailed visuals, acting, faces and camera", "lines": [{"who": "", "text": ""}], "sfx": [{"at": 0.5, "name": "hit"}]}]}`);
@@ -43,12 +48,12 @@ const spoken = JSON.parse(await readFile('out/lines.json'));
 // 2. timeline: scene length follows the voices
 let start = 0;
 const timeline = scenes.map((s, i) => {
-  let at = .25;
+  let at = .1;
   const own = spoken.map((l, n) => ({ ...l, n })).filter(l => l.scene === i).map(l => {
     const audio = load(`out/line${l.n}.mp3`), item = { ...l, audio, at, len: audio.length / RATE };
     at += item.len + .15; return item;
   });
-  const frames = Math.ceil(Math.max(3, at + .8) * FPS), scene = { ...s, lines: own, start, frames, len: frames / FPS };
+  const frames = Math.ceil(Math.max(1.5, at + .2) * FPS), scene = { ...s, lines: own, start, frames, len: frames / FPS };
   start += scene.len; return scene;
 });
 const total = start;
@@ -93,10 +98,31 @@ TIMELINE in seconds: ${JSON.stringify(plan)}
 Your code is the body of function(THREE, scene, camera, renderer). Three.js ${version}, already imported.
 It builds everything once, then ends with: return function update(t) {...}  where t is the time in seconds of the whole film.
 You create the sky, lights, shadows, world, characters, faces, effects and camera yourself, as rich and detailed as you can.
-Requirements:
-- Vertical 9:16. Smooth cinematic camera with eased moves. Frame faces from the front or three quarters, never only a character's back, never closer than a waist shot.
-- Roblox-style jointed characters with faces that change with emotion (sad when mocked, angry, shocked, happy) and mouths that move during their lines.
-- Weapon swings with anticipation, follow-through and visible trails; impacts land exactly at the sfx times. Characters react to hits.
+
+CAMERA:
+- Vertical 9:16, fov 45. Characters are 5 units tall, feet at y=0, head centre at y=4.4.
+- One planned shot per scene: hard cut between scenes, only a slow eased push inside a scene. No orbiting, no spinning.
+- Stand in front of the speaker's face, at most 30 degrees to the side. Never film from behind.
+- Close-up: distance 6, look at y=4. Medium: distance 10, look at y=3. Wide: distance 18, look at y=3.
+- The visible width is about 0.47 x distance: move back until every important character fits.
+- Nothing may block the face. Keep faces above the bottom third, where the captions are.
+
+CHARACTERS:
+- Roblox R6 proportions with spiky anime hair, sharp brows, glowing irises, and arms with shoulders, elbows, forearms and curled hands.
+- Faces change with emotion (sad, angry, shocked, happy) and mouths move during their lines.
+- Action: anticipation crouch, strain tremor, violent peak, recoil hold, heavy recovery.
+
+ATTACKS (at the sfx times):
+- A glowing slash trail with thin torn strands, a white hit flash, a light burst and an expanding ring of light on the ground. Characters react.
+- No ground cracks, no debris, no camera shake.
+
+WORLD:
+- Always bright daytime with a blue sky. Colors: ${JSON.stringify(style.visual.palette)}. No trees, no grass.
+- Procedural buildings with tiers, pillars, windows and roofs; paths, stairs, props, distant low-poly shapes, instanced pebbles.
+- Canvas textures with color, bump and roughness for stone, wood, cloth and roof tiles.
+- Domain-warped noise for the moving clouds and the attack energy.
+
+TECHNICAL:
 - update(t) must give the same picture for the same t: no Math.random or Date in update, no state carried between frames.
 - No import, no fetch, no external files. Canvas textures are fine. Do not draw subtitles. The renderer has no GPU: keep it under 1500 meshes and shadow maps at 1024.
 Reply with JavaScript only.`;
