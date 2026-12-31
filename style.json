@@ -1,10 +1,192 @@
 {
-  "hook": {"formula": "Nobody tells you what happens when [SUBJECT]", "max_seconds": 3, "visual": "fast zoom on a shocked character", "caption_style": "big"},
-  "structure": ["hook", "setup", "escalation", "twist", "payoff"],
-  "script_rules": {"tone": "casual, curious", "sentence_length": "short", "words_per_second": 2.7, "retention_tricks": ["open loop"], "ending": "loop back to the hook", "banned": ["in this video"]},
-  "pacing": {"total_seconds": 15, "scene_count": 3},
-  "visual": {"background": "#87CEEB", "ground": "#5BA847", "palette": ["#E2231A", "#0D69AC", "#F5CD30", "#4B974B"], "bloom_strength": 0.5, "lighting": "bright day"},
-  "camera": {"moves": ["zoom", "orbit"], "cut_frequency_seconds": 4},
-  "caption": {"font": "Montserrat", "size_px": 52, "color": "#FFFFFF", "stroke": "#000000", "y_percent": 68, "words_per_chunk": 3},
-  "voice": {"name": "Puck", "direction": "energetic, fast storyteller"}
+  "hook": {
+    "formula": "In this world, [UNIVERSAL RULE]. One problem: [PERSONAL ANOMALY].",
+    "max_seconds": 3,
+    "visual": "Close-up of glowing threat or anomaly, rapid cut to anxious protagonist.",
+    "caption_style": "Bold uppercase sans-serif with thick black outline and colored keyword highlights."
+  },
+  "story": {
+    "arc": "Immediate anomaly hook, world rule setup, public test/humiliation, escalating threat, cliffhanger awakening.",
+    "beats": [
+      {
+        "start": 0,
+        "end": 2.5,
+        "purpose": "Hook with subversion",
+        "emotion": "Suspense",
+        "how_it_is_told": "Fast voiceover over dramatic close-ups"
+      },
+      {
+        "start": 2.5,
+        "end": 5.5,
+        "purpose": "Establish stakes and weakness",
+        "emotion": "Vulnerability",
+        "how_it_is_told": "Quick flashback contrast"
+      },
+      {
+        "start": 5.5,
+        "end": 9.5,
+        "purpose": "Public test reveals zero value",
+        "emotion": "Dread and humiliation",
+        "how_it_is_told": "UI scan graphic with laughing crowd"
+      },
+      {
+        "start": 9.5,
+        "end": 12.5,
+        "purpose": "Danger and isolation peak",
+        "emotion": "Panic",
+        "how_it_is_told": "Lighting drops to dark, fast cuts"
+      },
+      {
+        "start": 12.5,
+        "end": 15,
+        "purpose": "Secret power cliffhanger",
+        "emotion": "Awe",
+        "how_it_is_told": "Glowing reveal into black title card"
+      }
+    ],
+    "open_loops": "Hidden identity, unanswered threat, mysterious dormant power.",
+    "twist": "The seemingly powerless underdog secretly possesses an anomaly feared by everyone.",
+    "point_of_view": "First-person past-tense narration interspersed with short character dialogue."
+  },
+  "script_rules": {
+    "tone": "Dramatic, suspenseful, underdog thriller.",
+    "sentence_length": "Short, punchy sentences and sharp fragments.",
+    "words_per_second": 2.8,
+    "retention_tricks": [
+      "Immediate stakes in first sentence",
+      "Constant shot and lighting shifts",
+      "Diegetic UI scan popups",
+      "Part-card cliffhanger"
+    ],
+    "ending": "Sudden climax cut to black with a glowing reveal and part label.",
+    "banned": [
+      "Slow exposition",
+      "Long paragraphs",
+      "Filler transitions",
+      "Flat resolved endings"
+    ]
+  },
+  "pacing": {
+    "total_seconds": 15,
+    "scene_count": 7
+  },
+  "visual": {
+    "background": "#78A5D8",
+    "ground": "#638C4D",
+    "palette": [
+      "#1E56A0",
+      "#9B4DFF",
+      "#F5C43D",
+      "#D93829",
+      "#11131A"
+    ],
+    "bloom_strength": 0.7,
+    "lighting": "Stylized 3D rim lighting with bright emissive accents and abrupt day-to-dark shifts."
+  },
+  "camera": {
+    "timeline": [
+      {
+        "t": 0,
+        "azimuth": 0,
+        "height": 4.8,
+        "distance": 8,
+        "look_y": 4.5,
+        "easing": "Sine",
+        "cut": true
+      },
+      {
+        "t": 1.5,
+        "azimuth": 15,
+        "height": 7,
+        "distance": 18,
+        "look_y": 4,
+        "easing": "Quad",
+        "cut": true
+      },
+      {
+        "t": 3,
+        "azimuth": -20,
+        "height": 5,
+        "distance": 9,
+        "look_y": 4.5,
+        "easing": "Sine",
+        "cut": true
+      },
+      {
+        "t": 5,
+        "azimuth": -10,
+        "height": 4.5,
+        "distance": 7,
+        "look_y": 4.6,
+        "easing": "Sine",
+        "cut": false
+      },
+      {
+        "t": 6.5,
+        "azimuth": 180,
+        "height": 8,
+        "distance": 22,
+        "look_y": 4,
+        "easing": "Linear",
+        "cut": true
+      },
+      {
+        "t": 8.5,
+        "azimuth": 0,
+        "height": 5.5,
+        "distance": 12,
+        "look_y": 4.5,
+        "easing": "Back",
+        "cut": true
+      },
+      {
+        "t": 10.5,
+        "azimuth": 35,
+        "height": 3.5,
+        "distance": 14,
+        "look_y": 4.2,
+        "easing": "Quad",
+        "cut": true
+      },
+      {
+        "t": 12,
+        "azimuth": 15,
+        "height": 4.5,
+        "distance": 8,
+        "look_y": 4.6,
+        "easing": "Sine",
+        "cut": false
+      },
+      {
+        "t": 13.5,
+        "azimuth": 0,
+        "height": 2.5,
+        "distance": 10,
+        "look_y": 5,
+        "easing": "Back",
+        "cut": true
+      },
+      {
+        "t": 15,
+        "azimuth": 0,
+        "height": 4.5,
+        "distance": 6.5,
+        "look_y": 4.5,
+        "easing": "Quad",
+        "cut": false
+      }
+    ]
+  },
+  "caption": {
+    "font": "Montserrat",
+    "size_px": 58,
+    "color": "#FFFFFF",
+    "stroke": "#000000",
+    "y_percent": 72,
+    "words_per_chunk": 2
+  },
+  "voice": {
+    "name": "Puck",
+    "direction": "Teen male protagonist, energetic yet tense, crisp fast pace. Brief pauses before twists. Emphasize threat and status words. Shifts from anxious urgency in the hook to vulnerable reflection in the middle, then intense awe at the cliffhanger."
+  }
 }
