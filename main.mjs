@@ -37,7 +37,8 @@ The first line is spoken by the narrator and follows this formula exactly: ${sty
 About ${Math.round(seconds * style.script_rules.words_per_second)} spoken words in total. Every scene is in bright daytime, even if the style guide says dark.
 Speakers allowed: ${Object.keys(voices).join(', ')}.
 Sound effects allowed: swing, hit, boom, roar, power, win. "at" is the moment inside the scene from 0 to 1.
-Return JSON: {"title": "", "characters": "look of each character", "scenes": [{"action": "detailed visuals, acting, faces and camera", "lines": [{"who": "", "text": ""}], "sfx": [{"at": 0.5, "name": "hit"}]}]}`);
+"cast" lists every character seen on screen. A character who speaks uses the speaker name. Narrator and system are not characters.
+Return JSON: {"title": "", "cast": [{"name": "hero", "look": ""}], "scenes": [{"action": "detailed visuals, acting, faces and camera", "lines": [{"who": "", "text": ""}], "sfx": [{"at": 0.5, "name": "hit"}]}]}`);
 const scenes = script.scenes;
 
 const lines = scenes.flatMap((s, scene) => s.lines.map(({ who, text }) => ({ scene, who, text, ...(voices[who] ?? voices.narrator) })));
@@ -84,73 +85,128 @@ if (existsSync('music.mp3')) {
 for (let i = 0; i < mix.length; i++) mix[i] = Math.tanh(mix[i]);
 await writeFile('out/mix.f32', Buffer.from(mix.buffer));
 
-// 4. Gemini writes the whole animation, knowing the exact timing of every line
-console.log('Gemini is writing the animation');
+// 4. Gemini writes the characters, then the scenes
 const plan = timeline.map((s, i) => ({ scene: i + 1, start: +s.start.toFixed(2), end: +(s.start + s.len).toFixed(2),
   action: s.action, lines: s.lines.map(l => ({ who: l.who, from: +(s.start + l.at).toFixed(2), to: +(s.start + l.at + l.len).toFixed(2), text: l.text })),
   sfx: (s.sfx ?? []).map(e => ({ name: e.name, time: +(s.start + e.at * s.len).toFixed(2) })) }));
 const { version } = JSON.parse(await readFile('node_modules/three/package.json'));
-const brief = `You are a top Three.js animator. Write the complete animation of this Roblox-style 3D short film.
-TITLE: ${script.title}
-CHARACTERS: ${script.characters}
-TIMELINE in seconds: ${JSON.stringify(plan)}
-
-Your code is the body of function(THREE, scene, camera, renderer). Three.js ${version}, already imported.
-It builds everything once, then ends with: return function update(t) {...}  where t is the time in seconds of the whole film.
-You create the sky, lights, shadows, world, characters, faces, effects and camera yourself, as rich and detailed as you can.
-
-CAMERA:
-- Vertical 9:16, fov 45. Characters are 5 units tall, feet at y=0, head centre at y=4.4.
-- One planned shot per scene: hard cut between scenes, only a slow eased push inside a scene. No orbiting, no spinning.
-- Stand in front of the speaker's face, at most 30 degrees to the side. Never film from behind.
-- Close-up: distance 6, look at y=4. Medium: distance 10, look at y=3. Wide: distance 18, look at y=3.
-- The visible width is about 0.47 x distance: move back until every important character fits.
-- Nothing may block the face. Keep faces above the bottom third, where the captions are.
-
-CHARACTERS:
-- Roblox R6 proportions with spiky anime hair, sharp brows, glowing irises, and arms with shoulders, elbows, forearms and curled hands.
-- Faces change with emotion (sad, angry, shocked, happy) and mouths move during their lines.
-- Action: anticipation crouch, strain tremor, violent peak, recoil hold, heavy recovery.
-
-ATTACKS (at the sfx times):
-- A glowing slash trail with thin torn strands, a white hit flash, a light burst and an expanding ring of light on the ground. Characters react.
-- No ground cracks, no debris, no camera shake.
-
-WORLD:
-- Always bright daytime with a blue sky. Colors: ${JSON.stringify(style.visual.palette)}. No trees, no grass.
-- Procedural buildings with tiers, pillars, windows and roofs; paths, stairs, props, distant low-poly shapes, instanced pebbles.
-- Canvas textures with color, bump and roughness for stone, wood, cloth and roof tiles.
-- Domain-warped noise for the moving clouds and the attack energy.
-
-TECHNICAL:
-- update(t) must give the same picture for the same t: no Math.random or Date in update, no state carried between frames.
-- No import, no fetch, no external files. Canvas textures are fine. Do not draw subtitles. The renderer has no GPU: keep it under 1500 meshes and shadow maps at 1024.
-Reply with JavaScript only.`;
+const names = script.cast.map(c => c.name);
 
 const { browser, page } = await openStage(style);
 const pageErrors = [];
 page.on?.('console', m => m.type() === 'error' && pageErrors.push(m.text()));
-let code = await askText(brief), error;
-for (let attempt = 1; attempt <= 4; attempt++) {
-  pageErrors.length = 0;
-  try {
-    await page.evaluate((code, times) => { window.loadFilm(code); for (const t of times) window.frame(t, ''); },
-      code, plan.flatMap(s => [s.start, (s.start + s.end) / 2, s.end - .05]));
-    error = pageErrors[0];
-  } catch (e) { error = e.message; }
-  if (!error) break;
-  console.log(`animation crashed (try ${attempt}): ${error}`);
-  if (attempt === 4) throw new Error('Gemini could not write working code, run again');
-  code = await askText(`${brief}
+
+async function writeCode(label, prompt, wrap, times) {
+  console.log(`Gemini is writing the ${label}`);
+  let code = await askText(prompt);
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    pageErrors.length = 0;
+    let error;
+    try {
+      await page.evaluate((code, times) => { window.loadFilm(code); for (const t of times) window.frame(t, ''); }, wrap(code), times);
+      error = pageErrors[0];
+    } catch (e) { error = e.message; }
+    if (!error) return code;
+    console.log(`${label} crashed (try ${attempt}): ${error}`);
+    if (attempt === 4) break;
+    code = await askText(`${prompt}
 
 Your previous code failed with: ${error}
 Previous code:
 ${code}
 Reply with the complete fixed JavaScript only.`);
+  }
+  throw new Error(`Gemini could not write working ${label}, run again`);
 }
+
+const RULES = `- No Math.random or Date. The same input must always give the same picture.
+- No import, no fetch, no external files. Canvas textures are fine.`;
+
+const characterPrompt = `You are an expert anime character modeller using Three.js ${version}.
+Write ONLY the characters of a short film. No world, no lights, no camera.
+CAST: ${JSON.stringify(script.cast)}
+
+Your code is the body of a function that receives THREE. It must define: function makeCharacter(name)
+makeCharacter returns { group, setFace(emotion), setMouth(open), setPose(action, p) }
+- group: a THREE.Group, feet at y=0, 5 units tall, head centre at y=4.4, facing +z.
+- emotion: neutral, happy, sad, angry, shocked. open: 0 to 1.
+- action: idle, walk, run, attack, power, hurt, fall. p: progress from 0 to 1. Each call sets every joint.
+- attack and power: anticipation crouch, strain tremor, violent peak, recoil hold, heavy recovery.
+
+LOOK:
+- ANIME style with Roblox R6 proportions, MeshToonMaterial (cel shading) and dark outlines.
+- Big spiky anime hair made of many tapered cones over a base cap.
+- Sharp anime eyes with angled brows and glowing irises.
+- Arms with shoulders, elbows, forearms and curled hands.
+- Fighters wear layered anime armor: chest plate, big shoulder guards, bracers, belt and boots, with glowing trim. They hold their weapon in the hand.
+- Woven cloth texture on clothes: canvas color and bump maps with a crossed-thread pattern and soft fold shading.
+
+TECHNICAL:
+${RULES}
+- Do not return an update function.
+Reply with JavaScript only.`;
+
+const makeLibrary = code => `const makeCharacter = (() => {
+${code}
+return makeCharacter;
+})();
+`;
+
+const characterCode = await writeCode('characters', characterPrompt, code => `${makeLibrary(code)}
+for (const name of ${JSON.stringify(names)}) {
+  const c = makeCharacter(name);
+  scene.add(c.group);
+  for (const e of ['neutral', 'happy', 'sad', 'angry', 'shocked']) c.setFace(e);
+  for (const a of ['idle', 'walk', 'run', 'attack', 'power', 'hurt', 'fall']) c.setPose(a, .5);
+  c.setMouth(1);
+}
+return function update() {};`, [0]);
+
+const scenePrompt = `You are a top Three.js animator. Write ALL the scenes of this 3D short film as one animation.
+TITLE: ${script.title}
+CAST: ${JSON.stringify(script.cast)}
+TIMELINE in seconds: ${JSON.stringify(plan)}
+
+Your code is the body of function(THREE, scene, camera, renderer). Three.js ${version}, already imported.
+It builds everything once, then ends with: return function update(t) {...}  where t is the time in seconds of the whole film.
+
+CHARACTERS ARE ALREADY MADE. Do not model characters and do not redefine makeCharacter.
+const c = makeCharacter(name); names: ${names.join(', ')}. Then scene.add(c.group).
+Move and turn c.group. Every frame call c.setPose(action, p), c.setFace(emotion) and c.setMouth(open).
+Actions: idle, walk, run, attack, power, hurt, fall. Emotions: neutral, happy, sad, angry, shocked. open and p: 0 to 1.
+Characters are 5 units tall, feet at y=0, head centre at y=4.4, facing +z.
+
+CAMERA:
+- Vertical 9:16, fov 45. One planned shot per scene: hard cut between scenes, only a slow eased push inside a scene. No orbiting, no spinning.
+- Stand in front of the speaker's face, at most 30 degrees to the side. Never film from behind.
+- Close-up: distance 6, look at y=4. Medium: distance 10, look at y=3. Wide: distance 18, look at y=3.
+- The visible width is about 0.47 x distance: move back until every important character fits.
+- Nothing may block the face. Keep faces above the bottom third, where the captions are.
+
+ATTACKS (at the sfx times):
+- A glowing slash trail with thin torn strands, a white hit flash, a light burst and an expanding ring of light on the ground. Characters react.
+- No ground cracks, no debris, no camera shake.
+
+WORLD (normal 3D, not anime):
+- Always bright daytime with a blue sky, sun and shadows. Colors: ${JSON.stringify(style.visual.palette)}. No trees, no grass.
+- Procedural buildings with tiers, pillars, windows and roofs; paths, stairs, props, distant low-poly shapes, instanced pebbles.
+- Domain-warped noise for the moving clouds and the attack energy.
+
+TECHNICAL:
+${RULES}
+- No state carried between frames. Do not draw subtitles.
+- The renderer has no GPU: keep it under 1500 meshes and shadow maps at 1024.
+Reply with JavaScript only.`;
+
+const fullFilm = sceneCode => makeLibrary(characterCode) + sceneCode;
+const sceneCode = await writeCode('scenes', scenePrompt, fullFilm,
+  plan.flatMap(s => [s.start, (s.start + s.end) / 2, s.end - .05]));
+
+const code = fullFilm(sceneCode);
 await writeFile('out/film.js', code);
 await page.evaluate(code => window.loadFilm(code), code);
 
+// 5. render the video
 const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
   '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', 'out/mix.f32', '-vf', 'scale=1080:1920',
   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'out/video.mp4'], { stdio: ['pipe', 'inherit', 'inherit'] });
