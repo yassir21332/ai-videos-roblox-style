@@ -1,4 +1,6 @@
+
 name: v3d-video
+
 on:
   workflow_dispatch:
     inputs:
@@ -6,22 +8,31 @@ on:
         description: "What is the video about?"
         required: true
         type: string
+
 jobs:
   video:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-montserrat fonts-noto-color-emoji
+
       - run: npm install
-      - run: node main.mjs
+
       - run: pip install --break-system-packages edge-tts
+
+      - name: Generate video
+        run: node main.mjs
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUBJECT: ${{ inputs.subject }}
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
