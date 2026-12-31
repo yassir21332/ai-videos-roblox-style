@@ -1,105 +1,152 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { createInterface } from 'node:readline/promises';
-import { askJSON, speak } from './gemini.mjs';
 import { openStage } from './browser.mjs';
-import { checkScene } from './check.mjs';
+import { createInterface } from 'node:readline/promises';
+import { askJSON, askText } from './gemini.mjs';
 
-const FPS = 24;
-const SECONDS = 52;
-
-const run = args => execFileSync('ffmpeg', ['-y', '-nostdin', '-loglevel', 'error', ...args], { stdio: 'inherit', timeout: 180000 });
-const duration = file => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30000 }));
-const count = t => t.trim().split(/\s+/).length;
+const FPS = 24, RATE = 48000;
+const style = JSON.parse(await readFile('style.json'));
+await mkdir('out', { recursive: true });
+const ffmpeg = args => execFileSync('ffmpeg', ['-y', '-nostdin', '-loglevel', 'error', ...args], { timeout: 600000, maxBuffer: 1 << 28 });
+const load = file => { const b = ffmpeg(['-i', file, '-f', 'f32le', '-ac', '1', '-ar', String(RATE), '-']);
+  return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 
 let subject = process.env.SUBJECT;
 if (!subject) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  subject = await rl.question('What is the video about? ');
+  subject = await rl.question('What is the story? ');
   rl.close();
 }
-const style = JSON.parse(await readFile('style.json'));
-const rules = await readFile('CODING_RULES.md', 'utf8');
-await mkdir('out', { recursive: true });
+const voices = {
+  narrator: { voice: 'en-US-ChristopherNeural' }, hero: { voice: 'en-US-AndrewNeural' },
+  bully: { voice: 'en-US-EricNeural', pitch: '+15Hz' }, girl: { voice: 'en-US-AnaNeural' },
+  monster: { voice: 'en-US-SteffanNeural', pitch: '-35Hz', rate: '-15%' }, system: { voice: 'en-US-AriaNeural' },
+};
 
-console.log('writing script');
-const prompt = `You make vertical Roblox-style shorts.
-SUBJECT: ${subject}
-STYLE (follow the hook formula, structure and tone exactly, with a new story): ${JSON.stringify(style)}
-Facts must be true. Scene 1 is the hook.
-The video lasts ${SECONDS} seconds: exactly 8 scenes (the last 2 are the final battle), about 115 words of narration in total (this overrides STYLE). Tell the complete story in order: weakness, mockery, hidden power, leveling up, transformation, final battle, victory. Keep the hero's colors identical in every scene. Move the camera in every scene.
-${rules}
-Return JSON: {"title": "", "description": "", "scenes": [{"narration": "", "code": ""}]}`;
+// 1. Gemini writes the story
+console.log('Gemini is writing the story');
+const script = await askJSON(`Write an original vertical Roblox-style short film of about 60 seconds, 8 or 9 scenes.
+STORY IDEA: ${subject}
+Follow the idea closely and tell it completely, with a real ending. About 120 spoken words in total.
+Speakers allowed: ${Object.keys(voices).join(', ')}.
+Sound effects allowed: swing, hit, boom, roar, power, win. "at" is the moment inside the scene from 0 to 1.
+Return JSON: {"title": "", "characters": "look of each character", "scenes": [{"action": "detailed visuals, acting, faces and camera", "lines": [{"who": "", "text": ""}], "sfx": [{"at": 0.5, "name": "hit"}]}]}`);
+const scenes = script.scenes;
 
-let plan, allWords;
-for (let tries = 0; tries < 3; tries++) {
-  plan = await askJSON(prompt);
-  allWords = plan.scenes.reduce((n, s) => n + count(s.narration), 0);
-  console.log(`narration: ${allWords} words`);
-  if (plan.scenes.length === 8 && allWords <= 130) break;
+const lines = scenes.flatMap((s, scene) => s.lines.map(({ who, text }) => ({ scene, who, text, ...(voices[who] ?? voices.narrator) })));
+await writeFile('out/lines.json', JSON.stringify(lines));
+execFileSync('python3', ['tts.py'], { stdio: 'inherit', timeout: 600000 });
+const spoken = JSON.parse(await readFile('out/lines.json'));
+
+// 2. timeline: scene length follows the voices
+let start = 0;
+const timeline = scenes.map((s, i) => {
+  let at = .25;
+  const own = spoken.map((l, n) => ({ ...l, n })).filter(l => l.scene === i).map(l => {
+    const audio = load(`out/line${l.n}.mp3`), item = { ...l, audio, at, len: audio.length / RATE };
+    at += item.len + .15; return item;
+  });
+  const frames = Math.ceil(Math.max(3, at + .8) * FPS), scene = { ...s, lines: own, start, frames, len: frames / FPS };
+  start += scene.len; return scene;
+});
+const total = start;
+
+// 3. sound: voices + effects + music.mp3
+const mix = new Float32Array(Math.ceil(total * RATE));
+const add = (data, at, vol) => { const o = Math.floor(at * RATE);
+  for (let i = 0; i < data.length && o + i < mix.length; i++) mix[o + i] += data[i] * vol; };
+let seed = 7; const noise = () => (seed = (seed * 16807) % 2147483647) / 1073741823 - 1;
+const synth = (len, fn) => Float32Array.from({ length: len * RATE }, (_, i) => fn(i / RATE, i / RATE / len));
+let low = 0;
+const sfx = {
+  swing: synth(.28, (t, p) => (low += (noise() - low) * (.05 + .5 * p)) * Math.sin(Math.PI * p) * 1.6),
+  hit: synth(.3, (t, p) => (Math.sin(6.28 * (140 - 90 * p) * t) + noise() * .6) * (1 - p) ** 3),
+  boom: synth(1.2, (t, p) => (Math.sin(6.28 * (70 - 35 * p) * t) + noise() * .35) * (1 - p) ** 2),
+  roar: synth(1.1, (t, p) => (Math.sin(6.28 * 65 * t + 4 * Math.sin(6.28 * 23 * t)) + noise() * .5) * Math.sin(Math.PI * p)),
+  power: synth(1.4, (t, p) => (Math.sin(6.28 * (120 + 450 * p) * t) + Math.sin(6.28 * (181 + 675 * p) * t)) * .5 * Math.sin(Math.PI * p)),
+  win: synth(1.5, (t, p) => [523, 659, 784].reduce((v, f, i) => v + (t > i * .15 ? Math.sin(6.28 * f * t) : 0), 0) / 3 * (1 - p)),
+};
+for (const s of timeline) {
+  for (const l of s.lines) add(l.audio, s.start + l.at, l.who === 'monster' ? 1.2 : 1);
+  for (const e of s.sfx ?? []) if (sfx[e.name]) add(sfx[e.name], s.start + e.at * s.len, .4);
 }
+if (existsSync('music.mp3')) {
+  const music = load('music.mp3');
+  for (let at = 0; at < total; at += music.length / RATE) add(music, at, .15);
+} else console.log('::warning::no music.mp3 found, video has no music');
+for (let i = 0; i < mix.length; i++) mix[i] = Math.tanh(mix[i]);
+await writeFile('out/mix.f32', Buffer.from(mix.buffer));
 
-console.log('voice');
-const audio = await speak(plan.scenes.map(s => s.narration).join(' '), style.voice);
-const raw = /pcm|L16/i.test(audio.mime);
-await writeFile('out/voice.raw', audio.data);
-run([...(raw ? ['-f', 's16le', '-ar', '24000', '-ac', '1'] : []), '-i', 'out/voice.raw', 'out/voice.wav']);
-const total = duration('out/voice.wav');
-console.log(`voice: ${total.toFixed(1)}s`);
+// 4. Gemini writes the whole animation, knowing the exact timing of every line
+console.log('Gemini is writing the animation');
+const plan = timeline.map((s, i) => ({ scene: i + 1, start: +s.start.toFixed(2), end: +(s.start + s.len).toFixed(2),
+  action: s.action, lines: s.lines.map(l => ({ who: l.who, from: +(s.start + l.at).toFixed(2), to: +(s.start + l.at + l.len).toFixed(2), text: l.text })),
+  sfx: (s.sfx ?? []).map(e => ({ name: e.name, time: +(s.start + e.at * s.len).toFixed(2) })) }));
+const { version } = JSON.parse(await readFile('node_modules/three/package.json'));
+const brief = `You are a top Three.js animator. Write the complete animation of this Roblox-style 3D short film.
+TITLE: ${script.title}
+CHARACTERS: ${script.characters}
+TIMELINE in seconds: ${JSON.stringify(plan)}
+
+Your code is the body of function(THREE, scene, camera, renderer). Three.js ${version}, already imported.
+It builds everything once, then ends with: return function update(t) {...}  where t is the time in seconds of the whole film.
+You create the sky, lights, shadows, world, characters, faces, effects and camera yourself, as rich and detailed as you can.
+Requirements:
+- Vertical 9:16. Smooth cinematic camera with eased moves. Frame faces from the front or three quarters, never only a character's back, never closer than a waist shot.
+- Roblox-style jointed characters with faces that change with emotion (sad when mocked, angry, shocked, happy) and mouths that move during their lines.
+- Weapon swings with anticipation, follow-through and visible trails; impacts land exactly at the sfx times. Characters react to hits.
+- update(t) must give the same picture for the same t: no Math.random or Date in update, no state carried between frames.
+- No import, no fetch, no external files. Canvas textures are fine. Do not draw subtitles. The renderer has no GPU: keep it under 1500 meshes and shadow maps at 1024.
+Reply with JavaScript only.`;
 
 const { browser, page } = await openStage(style);
-const fallback = `const c = R.character(); return (t, p) => { R.walk(c, t); R.camera.position.z = R.tween(18, 14, p); };`;
-const clips = [];
+const pageErrors = [];
+page.on?.('console', m => m.type() === 'error' && pageErrors.push(m.text()));
+let code = await askText(brief), error;
+for (let attempt = 1; attempt <= 4; attempt++) {
+  pageErrors.length = 0;
+  try {
+    await page.evaluate((code, times) => { window.loadFilm(code); for (const t of times) window.frame(t, ''); },
+      code, plan.flatMap(s => [s.start, (s.start + s.end) / 2, s.end - .05]));
+    error = pageErrors[0];
+  } catch (e) { error = e.message; }
+  if (!error) break;
+  console.log(`animation crashed (try ${attempt}): ${error}`);
+  if (attempt === 4) throw new Error('Gemini could not write working code, run again');
+  code = await askText(`${brief}
 
-for (const [i, s] of plan.scenes.entries()) {
-  let error = await checkScene(page, s.code, style);
-  for (let tries = 0; error && tries < 3; tries++) {
-    console.log(`scene ${i + 1} crashed: ${error}`);
-    s.code = (await askJSON(`${rules}\nNarration: ${s.narration}\nThis code failed with: ${error}\nCode:\n${s.code}\nReturn JSON {"code": "fixed code"}`)).code;
-    error = await checkScene(page, s.code, style);
-  }
-  if (error) { console.log(`::warning::scene ${i + 1} uses fallback: ${error}`); s.code = fallback; }
-
-  const seconds = total * count(s.narration) / allWords;
-  const frames = Math.ceil(seconds * FPS);
-  const clip = `out/s${i}.mp4`;
-  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
-    '-vf', 'scale=1080:1920', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip],
-    { stdio: ['pipe', 'inherit', 'inherit'] });
-  const closed = once(ff, 'close');
-
-  await page.evaluate((code, style) => window.loadScene(code, style), s.code, style);
-  const words = s.narration.trim().split(/\s+/), size = style.caption.words_per_chunk;
-  for (let f = 0; f < frames; f++) {
-    const p = f / Math.max(1, frames - 1);
-    const at = Math.floor(Math.floor(p * (words.length - 1)) / size) * size;
-    await page.evaluate((t, p, c) => window.frame(t, p, c), f / FPS, p, words.slice(at, at + size).join(' '));
-    if (f % 50 === 0) console.log(`scene ${i + 1}: frame ${f}/${frames}`);
-    if (!ff.stdin.write(await page.screenshot({ type: 'jpeg', quality: 90 }))) await once(ff.stdin, 'drain');
-  }
-  ff.stdin.end();
-  const [exit] = await closed;
-  if (exit) throw new Error('ffmpeg failed on scene ' + (i + 1));
-  clips.push(clip);
-  console.log(`scene ${i + 1}/${plan.scenes.length} done (${seconds.toFixed(1)}s)`);
+Your previous code failed with: ${error}
+Previous code:
+${code}
+Reply with the complete fixed JavaScript only.`);
 }
+await writeFile('out/film.js', code);
+await page.evaluate(code => window.loadFilm(code), code);
 
-console.log('closing browser');
+const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
+  '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', 'out/mix.f32', '-vf', 'scale=1080:1920',
+  '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'out/video.mp4'], { stdio: ['pipe', 'inherit', 'inherit'] });
+const closed = once(ff, 'close');
+const size = style.caption.words_per_chunk;
+for (const [i, s] of timeline.entries()) {
+  for (let f = 0; f < s.frames; f++) {
+    const t = f / FPS, line = s.lines.find(l => t >= l.at && t < l.at + l.len + .1);
+    let caption = '';
+    if (line) {
+      const words = line.words.length ? line.words : line.text.split(' ').map((w, n, a) => ({ w, t: n / a.length * line.len }));
+      const now = Math.max(0, words.filter(w => w.t <= t - line.at).length - 1), first = Math.floor(now / size) * size;
+      caption = words.slice(first, first + size).map(w => w.w).join(' ');
+    }
+    await page.evaluate((t, c) => window.frame(t, c), s.start + t, caption);
+    if (!ff.stdin.write(await page.screenshot({ type: 'jpeg', quality: 90 }))) await once(ff.stdin, 'drain');
+    if (f % 50 === 0) console.log(`scene ${i + 1}/${timeline.length}: frame ${f}/${s.frames}`);
+  }
+}
+ff.stdin.end();
+const [exit] = await closed;
+if (exit) throw new Error('ffmpeg failed');
 await Promise.race([browser.close(), new Promise(r => setTimeout(r, 10000))]);
-
-console.log('concat');
-await writeFile('out/list.txt', clips.map(c => `file '${c.slice(4)}'`).join('\n'));
-run(['-f', 'concat', '-safe', '0', '-i', 'out/list.txt', '-c', 'copy', 'out/full.mp4']);
-
-console.log('final encode');
-// stretch or speed up to exactly SECONDS
-const speed = Math.max(0.5, total / SECONDS);
-run(['-i', 'out/full.mp4', '-i', 'out/voice.wav', '-map', '0:v', '-map', '1:a',
-  '-vf', `setpts=PTS/${speed},fps=${FPS},tpad=stop_mode=clone:stop_duration=${SECONDS}`,
-  '-af', `atempo=${speed},apad=whole_dur=${SECONDS}`,
-  '-t', String(SECONDS), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', 'out/video.mp4']);
-
-await writeFile('out/plan.json', JSON.stringify({ subject, ...plan }, null, 2));
-console.log('out/video.mp4 ready');
+console.log(`out/video.mp4 ready (${total.toFixed(0)}s)`);
 process.exit(0);
