@@ -132,13 +132,14 @@ makeCharacter returns { group, setFace(emotion), setMouth(open), setPose(action,
 - emotion: neutral, happy, sad, angry, shocked. open: 0 to 1.
 - action: idle, walk, run, attack, power, hurt, fall. p: progress from 0 to 1. Each call sets every joint.
 - attack and power: anticipation crouch, strain tremor, violent peak, recoil hold, heavy recovery.
+- Sword attack: raise the sword behind the shoulder, slash diagonally across the body, follow through to the opposite hip. The hit lands at p = 0.5.
 
 LOOK:
 - ANIME style with Roblox R6 proportions, MeshToonMaterial (cel shading) and dark outlines.
 - Big spiky anime hair made of many tapered cones over a base cap.
 - Sharp anime eyes with angled brows and glowing irises.
 - Arms with shoulders, elbows, forearms and curled hands.
-- Fighters wear layered anime armor: chest plate, big shoulder guards, bracers, belt and boots, with glowing trim. They hold their weapon in the hand.
+- Fighters wear layered anime armor: chest plate, big shoulder guards, bracers, belt and boots, with glowing trim. They hold their weapon in the hand. A sword is anime style like the character: long blade, sharp tip, guard, wrapped handle, glowing edge. Name an empty object at its tip 'swordTip'.
 - Woven cloth texture on clothes: canvas color and bump maps with a crossed-thread pattern and soft fold shading.
 
 TECHNICAL:
@@ -184,6 +185,7 @@ CAMERA:
 - Nothing may block the face. Keep faces above the bottom third, where the captions are.
 
 ATTACKS (at the sfx times):
+- Time each attack so p = 0.5 falls on the sfx time. The slash trail follows the object named 'swordTip'.
 - A glowing slash trail with thin torn strands, a white hit flash, a light burst and an expanding ring of light on the ground. Characters react.
 - No ground cracks, no debris, no camera shake.
 
