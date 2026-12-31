@@ -17,7 +17,7 @@ async function withFallback(models, body, read) {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(120000),
+          signal: AbortSignal.timeout(600000),
         });
         status = res.status;
         if (!res.ok) throw new Error(`${status} ${(await res.text()).slice(0, 200)}`);
@@ -57,5 +57,17 @@ export function speak(text, voice) {
     const audio = parts(j).find(p => p.inlineData)?.inlineData;
     if (!audio) throw new Error('no audio returned');
     return { data: Buffer.from(audio.data, 'base64'), mime: audio.mimeType };
+  });
+}
+
+export function askText(prompt) {
+  return withFallback(TEXT_MODELS, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { maxOutputTokens: 60000 },
+  }, j => {
+    if (j.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new Error('answer was cut off');
+    const text = parts(j).filter(p => !p.thought).map(p => p.text ?? '').join('');
+    if (!text) throw new Error('empty answer');
+    return text.replace(/^[\s\S]*?```(?:javascript|js)?\n/, '').replace(/```[\s\S]*$/, '');
   });
 }
