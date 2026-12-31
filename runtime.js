@@ -3,6 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -43,6 +44,18 @@ const bumps = texture((x, y) => {
   const v = new THREE.Vector3(-dx * 3, -dy * 3, 1).normalize();
   return [v.x * 127 + 128, v.y * 127 + 128, v.z * 127 + 128];
 });
+
+// flame-shaped spike for the aura
+const spike = (() => {
+  const w = 64, h = 256, d = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = y / (h - 1), half = Math.sin(Math.PI * Math.min(1, v * .75 + .12)) * (1 - v * v);
+    const e = Math.max(0, 1 - Math.abs(x / (w - 1) * 2 - 1) / Math.max(.001, half));
+    d.set([255, 255, 255, 255 * Math.min(1, e * 1.4) * Math.min(1, v * 5)], (y * w + x) * 4);
+  }
+  const t = new THREE.DataTexture(d, w, h);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+})();
 
 // ---------- PBR materials ----------
 const pbr = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .45, metalness: .05, ...extra });
@@ -168,18 +181,38 @@ function makeR(scene, camera) {
     return { group, bones: { torso, head, armL: arm(-1), armR: arm(1) } };
   };
 
-  R.aura = (c, color = '#00ccff', n = 40) => {
-    const mat = glow(color, 3), geo = new THREE.OctahedronGeometry(.11);
-    const bits = Array.from({ length: n }, () => ({ m: mesh(c.group, geo, mat), a: R.rand() * 6.28,
-      r: 1.3 + R.rand() * 1.2, y: R.rand() * 6, s: 1 + R.rand() * 2 }));
-    const ring = mesh(c.group, new THREE.TorusGeometry(2, .06, 8, 64), mat, 0, .1); ring.rotation.x = Math.PI / 2;
-    const light = new THREE.PointLight(color, 30); light.position.set(0, 3, 1.5); c.group.add(light);
+  R.aura = (c, color = '#ff1a2e') => {
+    const add = (o, x = 0, y = 0, z = 0) => { o.userData.fx = true; o.position.set(x, y, z); c.group.add(o); return o; };
+    const blend = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+    const flames = Array.from({ length: 110 }, (_, i) => {
+      const m = new THREE.SpriteMaterial({ map: spike, color, ...blend, blending: i % 3 ? THREE.NormalBlending : THREE.AdditiveBlending });
+      const side = R.rand() * 2 - 1;
+      return { s: add(new THREE.Sprite(m)), side, z: i % 6 ? -.9 - R.rand() : .7,
+        phase: R.rand(), speed: .9 + R.rand(), front: i % 6 === 0 };
+    });
+    const white = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.8, 1.8), opacity: .75, ...blend });
+    const rings = Array.from({ length: 6 }, (_, i) => add(new THREE.Mesh(
+      new THREE.TorusGeometry(1.9 + R.rand() * .9, .018 + R.rand() * .02, 4, 64, Math.PI * (1 + R.rand() * .7)), white()), 0, .5 + i * .7));
+    const sparks = Array.from({ length: 30 }, () => ({ m: add(new THREE.Mesh(new THREE.BoxGeometry(.035, .5, .035), white())),
+      a: R.rand() * 6.28, r: 1.3 + R.rand() * 1.8, y: R.rand() * 6, s: 2 + R.rand() * 3 }));
+    const light = add(new THREE.PointLight(color, 40), 0, 3, 1.5);
     const step = t => {
-      for (const b of bits) {
-        const y = (b.y + t * b.s) % 6, a = b.a + t;
-        b.m.position.set(Math.cos(a) * b.r, y, Math.sin(a) * b.r); b.m.scale.set(1, 3, 1).multiplyScalar(1 - y / 7);
+      for (const f of flames) {
+        const k = (f.phase + t * f.speed) % 1, edge = Math.abs(f.side);
+        f.s.position.set(f.side * (2.9 - k * .5), (f.front ? .2 : 1.2) + k * (f.front ? 2 : 6.5 - edge * 2), f.z);
+        f.s.scale.set((f.front ? .5 : 1.3) * (1 - k * .5), (f.front ? 1.4 : 4.2) * (1 - k * .35), 1);
+        f.s.material.rotation = -f.side * .55;
+        f.s.material.opacity = Math.min(1, Math.sin(k * Math.PI) * 1.4) * (f.front ? .4 : .9);
       }
-      ring.scale.setScalar(1 + .12 * Math.sin(t * 6)); light.intensity = 28 + 8 * Math.sin(t * 9);
+      rings.forEach((r, i) => {
+        r.rotation.set(Math.PI / 2 + Math.sin(t * 2 + i) * .35, Math.cos(t * 3 + i * 2) * .3, t * (5 + i) * (i % 2 ? 1 : -1));
+      });
+      for (const p of sparks) {
+        const y = (p.y + t * p.s) % 6.5;
+        p.m.position.set(Math.cos(p.a) * p.r, y, Math.sin(p.a) * p.r * .6);
+        p.m.rotation.z = -Math.cos(p.a) * .5; p.m.scale.setScalar(Math.max(.05, 1 - y / 6.5));
+      }
+      light.intensity = 40 + 14 * Math.sin(t * 17);
     };
     step(0); return { step, light };
   };
@@ -330,10 +363,15 @@ window.loadScene = (code, style) => {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   if (AO) {
+    // hide see-through effects while ambient occlusion is computed
+    const fx = show => { const pass = new Pass(); pass.needsSwap = false;
+      pass.render = () => scene.traverse(o => { if (o.userData.fx && !o.isLight) o.visible = show; }); return pass; };
+    composer.addPass(fx(false));
     const ao = new GTAOPass(scene, camera, W / 2, H / 2);
     composer.addPass(ao);
     ao.setSize(W / 2, H / 2);
     ao.updateGtaoMaterial({ radius: .6, samples: 8 });
+    composer.addPass(fx(true));
   }
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), Math.min(v.bloom_strength ?? .5, .6), .4, 1.3));
   composer.addPass(new OutputPass());
