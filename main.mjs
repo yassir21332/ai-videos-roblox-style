@@ -7,7 +7,7 @@ import { openStage } from './browser.mjs';
 import { checkScene } from './check.mjs';
 
 const FPS = 24;
-const SECONDS = 15;
+const SECONDS = 45;
 
 const run = args => execFileSync('ffmpeg', ['-y', '-nostdin', '-loglevel', 'error', ...args], { stdio: 'inherit', timeout: 180000 });
 const duration = file => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30000 }));
@@ -28,7 +28,7 @@ const prompt = `You make vertical Roblox-style shorts.
 SUBJECT: ${subject}
 STYLE (follow the hook formula, structure and tone exactly, with a new story): ${JSON.stringify(style)}
 Facts must be true. Scene 1 is the hook.
-The video lasts ${SECONDS} seconds: exactly 3 scenes, 35 words of narration in total (this overrides STYLE).
+The video lasts ${SECONDS} seconds: exactly 7 scenes, about 100 words of narration in total (this overrides STYLE). Tell the complete story in order: weakness, mockery, hidden power, leveling up, transformation, final battle, victory. Keep the hero's colors identical in every scene. Move the camera in every scene.
 ${rules}
 Return JSON: {"title": "", "description": "", "scenes": [{"narration": "", "code": ""}]}`;
 
@@ -37,7 +37,7 @@ for (let tries = 0; tries < 3; tries++) {
   plan = await askJSON(prompt);
   allWords = plan.scenes.reduce((n, s) => n + count(s.narration), 0);
   console.log(`narration: ${allWords} words`);
-  if (plan.scenes.length === 3 && allWords <= 45) break;
+  if (plan.scenes.length === 7 && allWords <= 115) break;
 }
 
 console.log('voice');
@@ -75,6 +75,7 @@ for (const [i, s] of plan.scenes.entries()) {
     const p = f / Math.max(1, frames - 1);
     const at = Math.floor(Math.floor(p * (words.length - 1)) / size) * size;
     await page.evaluate((t, p, c) => window.frame(t, p, c), f / FPS, p, words.slice(at, at + size).join(' '));
+    if (f % 50 === 0) console.log(`scene ${i + 1}: frame ${f}/${frames}`);
     if (!ff.stdin.write(await page.screenshot({ type: 'jpeg', quality: 90 }))) await once(ff.stdin, 'drain');
   }
   ff.stdin.end();
