@@ -11,6 +11,7 @@ const SECONDS = 15;
 
 const run = args => execFileSync('ffmpeg', ['-y', '-nostdin', '-loglevel', 'error', ...args], { stdio: 'inherit', timeout: 180000 });
 const duration = file => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30000 }));
+const count = t => t.trim().split(/\s+/).length;
 
 let subject = process.env.SUBJECT;
 if (!subject) {
@@ -23,13 +24,29 @@ const rules = await readFile('CODING_RULES.md', 'utf8');
 await mkdir('out', { recursive: true });
 
 console.log('writing script');
-const plan = await askJSON(`You make vertical Roblox-style shorts.
+const prompt = `You make vertical Roblox-style shorts.
 SUBJECT: ${subject}
 STYLE (follow the hook formula, structure and tone exactly, with a new story): ${JSON.stringify(style)}
 Facts must be true. Scene 1 is the hook.
 The video lasts ${SECONDS} seconds: exactly 3 scenes, 35 words of narration in total (this overrides STYLE).
 ${rules}
-Return JSON: {"title": "", "description": "", "scenes": [{"narration": "", "code": ""}]}`);
+Return JSON: {"title": "", "description": "", "scenes": [{"narration": "", "code": ""}]}`;
+
+let plan, allWords;
+for (let tries = 0; tries < 3; tries++) {
+  plan = await askJSON(prompt);
+  allWords = plan.scenes.reduce((n, s) => n + count(s.narration), 0);
+  console.log(`narration: ${allWords} words`);
+  if (plan.scenes.length === 3 && allWords <= 45) break;
+}
+
+console.log('voice');
+const audio = await speak(plan.scenes.map(s => s.narration).join(' '), style.voice);
+const raw = /pcm|L16/i.test(audio.mime);
+await writeFile('out/voice.raw', audio.data);
+run([...(raw ? ['-f', 's16le', '-ar', '24000', '-ac', '1'] : []), '-i', 'out/voice.raw', 'out/voice.wav']);
+const total = duration('out/voice.wav');
+console.log(`voice: ${total.toFixed(1)}s`);
 
 const { browser, page } = await openStage(style);
 const fallback = `const c = R.character(); return (t, p) => { R.walk(c, t); R.camera.position.z = R.tween(18, 14, p); };`;
@@ -44,23 +61,16 @@ for (const [i, s] of plan.scenes.entries()) {
   }
   if (error) { console.log(`::warning::scene ${i + 1} uses fallback: ${error}`); s.code = fallback; }
 
-  const audio = await speak(s.narration, style.voice);
-  const wav = `out/a${i}.wav`;
-  const raw = /pcm|L16/i.test(audio.mime);
-  await writeFile(`out/a${i}.raw`, audio.data);
-  run([...(raw ? ['-f', 's16le', '-ar', '24000', '-ac', '1'] : []), '-i', `out/a${i}.raw`, wav]);
-  const seconds = duration(wav);
+  const seconds = total * count(s.narration) / allWords;
   const frames = Math.ceil(seconds * FPS);
-
   const clip = `out/s${i}.mp4`;
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
-    '-i', wav, '-vf', 'scale=1080:1920', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000',
-    '-af', 'apad', '-t', String(frames / FPS), clip],
+    '-vf', 'scale=1080:1920', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip],
     { stdio: ['pipe', 'inherit', 'inherit'] });
   const closed = once(ff, 'close');
 
   await page.evaluate((code, style) => window.loadScene(code, style), s.code, style);
-  const words = s.narration.split(/\s+/), size = style.caption.words_per_chunk;
+  const words = s.narration.trim().split(/\s+/), size = style.caption.words_per_chunk;
   for (let f = 0; f < frames; f++) {
     const p = f / Math.max(1, frames - 1);
     const at = Math.floor(Math.floor(p * (words.length - 1)) / size) * size;
@@ -83,8 +93,9 @@ run(['-f', 'concat', '-safe', '0', '-i', 'out/list.txt', '-c', 'copy', 'out/full
 
 console.log('final encode');
 // stretch or speed up to exactly SECONDS
-const speed = Math.max(0.5, duration('out/full.mp4') / SECONDS);
-run(['-i', 'out/full.mp4', '-vf', `setpts=PTS/${speed},fps=${FPS},tpad=stop_mode=clone:stop_duration=1`,
+const speed = Math.max(0.5, total / SECONDS);
+run(['-i', 'out/full.mp4', '-i', 'out/voice.wav', '-map', '0:v', '-map', '1:a',
+  '-vf', `setpts=PTS/${speed},fps=${FPS},tpad=stop_mode=clone:stop_duration=${SECONDS}`,
   '-af', `atempo=${speed},apad=whole_dur=${SECONDS}`,
   '-t', String(SECONDS), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', 'out/video.mp4']);
 
