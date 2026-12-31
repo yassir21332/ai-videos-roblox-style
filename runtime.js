@@ -217,6 +217,17 @@ function makeR(scene, camera) {
     step(0); return { step, light };
   };
 
+  R.say = (c, text) => {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 160;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(8, 8, 496, 144, 40); g.fill();
+    g.fillStyle = '#111'; g.font = 'bold 56px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 256, 80, 460);
+    const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, toneMapped: false }));
+    s.scale.set(3.2, 1, 1); s.position.y = 6.8; s.userData.fx = true; c.group.add(s); return s;
+  };
+
   R.walk = (c, t, speed = 6) => {
     const a = Math.sin(t * speed) * .7;
     c.bones.armL.rotation.x = c.bones.legR.rotation.x = a;
