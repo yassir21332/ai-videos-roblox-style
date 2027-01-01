@@ -5,7 +5,8 @@ export async function openStage(style) {
   const c = style.caption;
   const html = `<!doctype html><meta charset="utf-8"><style>
 body{margin:0;width:720px;height:1280px;overflow:hidden}canvas{display:block}
-#cap{position:absolute;left:40px;right:40px;top:${c.y_percent}%;text-align:center;
+body::after{content:"";position:fixed;inset:0;box-shadow:inset 0 0 220px rgba(0,0,0,.55)}
+#cap{z-index:1;position:absolute;left:40px;right:40px;top:${c.y_percent}%;text-align:center;
 font:900 ${c.size_px}px '${c.font}',sans-serif;color:${c.color};-webkit-text-stroke:8px ${c.stroke};paint-order:stroke fill}
 </style><div id="cap"></div>
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
