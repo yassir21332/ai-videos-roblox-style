@@ -21,7 +21,7 @@ window.loadFilm = code => {
   if (typeof update !== 'function') throw new Error('the code must end with: return function update(t) {...}');
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), .5, .4, .9));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), .7, .5, .75));
   composer.addPass(new OutputPass());
 };
 window.frame = (t, caption) => { update(t); document.getElementById('cap').textContent = caption; composer.render(); };
