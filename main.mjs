@@ -38,7 +38,8 @@ About ${Math.round(seconds * style.script_rules.words_per_second)} spoken words 
 Speakers allowed: ${Object.keys(voices).join(', ')}.
 Sound effects allowed: swing, hit, boom, roar, power, win. "at" is the moment inside the scene from 0 to 1.
 "cast" lists every character seen on screen. A character who speaks uses the speaker name. Narrator and system are not characters.
-Return JSON: {"title": "", "cast": [{"name": "hero", "look": ""}], "scenes": [{"action": "detailed visuals, acting, faces and camera", "lines": [{"who": "", "text": ""}], "sfx": [{"at": 0.5, "name": "hit"}]}]}`);
+Give every cast member colors that fit the story, as hex strings. "weapon" is "sword" or "none". "isFighter" is true only for characters who wear armor.
+Return JSON: {"title": "", "cast": [{"name": "hero", "look": "", "hairColor": "#1a1d2e", "clothColor": "#2b3a67", "armorColor": "#1f2436", "glowColor": "#00f0ff", "eyeColor": "#00f0ff", "weapon": "sword", "isFighter": true}], "scenes": [{"action": "detailed visuals, acting, faces and camera", "lines": [{"who": "", "text": ""}], "sfx": [{"at": 0.5, "name": "hit"}]}]}`);
 const scenes = script.scenes;
 
 const lines = scenes.flatMap((s, scene) => s.lines.map(({ who, text }) => ({ scene, who, text, ...(voices[who] ?? voices.narrator) })));
@@ -122,46 +123,61 @@ Reply with the complete fixed JavaScript only.`);
 const RULES = `- No Math.random or Date. The same input must always give the same picture.
 - No import, no fetch, no external files. Canvas textures are fine.`;
 
-const characterPrompt = `You are an expert anime character modeller using Three.js ${version}.
-Write ONLY the characters of a short film. No world, no lights, no camera.
-CAST: ${JSON.stringify(script.cast)}
+// fixed characters: taken from characters.html, the same in every story
+const html = await readFile('characters.html', 'utf8');
+const first = html.indexOf('function makeCharacter(name)'), last = html.indexOf('// 2. THREE.JS SCENE');
+if (first < 0 || last < first) throw new Error('makeCharacter not found in characters.html');
+const builder = html.slice(first, last).replace('const map = new THREE.CanvasTexture(cCanvas);',
+  'const map = new THREE.CanvasTexture(cCanvas);\n        map.colorSpace = THREE.SRGBColorSpace;');
+const characterCode = `const script = ${JSON.stringify({ cast: script.cast })};
+${builder}`;
 
-Your code is the body of a function that receives THREE. It must define: function makeCharacter(name)
-makeCharacter returns { group, setFace(emotion), setMouth(open), setPose(action, p) }
-- group: a THREE.Group, feet at y=0, 5 units tall, head centre at y=4.4, facing +z.
-- emotion: neutral, happy, sad, angry, shocked. open: 0 to 1.
-- action: idle, walk, run, attack, power, hurt, fall. p: progress from 0 to 1. Each call sets every joint.
-- attack and power: anticipation crouch, strain tremor, violent peak, recoil hold, heavy recovery.
-- Sword attack: raise the sword behind the shoulder, slash diagonally across the body, follow through to the opposite hip. The hit lands at p = 0.5.
+// fixed beveled boxes and modular buildings
+const KIT = `
+const geos = new Map(), mats = new Map();
+function bevelBox(w, h, d, color, glow = 0) {
+  const b = Math.min(.12, w / 4, h / 4, d / 4), k = [w, h, d].join(), m = color + ':' + glow;
+  if (!geos.has(k)) {
+    const x = w / 2 - b, y = h / 2 - b;
+    const s = new THREE.Shape([[-x, -y], [x, -y], [x, y], [-x, y]].map(p => new THREE.Vector2(...p)));
+    const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelThickness: b, bevelSize: b, bevelSegments: 2 });
+    g.center();
+    geos.set(k, g);
+  }
+  if (!mats.has(m)) mats.set(m, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow, roughness: .7 }));
+  const mesh = new THREE.Mesh(geos.get(k), mats.get(m));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+function makeBuilding({ floors = 3, bays = 3, wall = '#8a8f9e', trim = '#d8d2c4', roof = '#D93829', windowColor = '#F5C43D' } = {}) {
+  const g = new THREE.Group(), W = bays * 3;
+  const put = (w, h, d, c, x, y, z, glow) => {
+    const m = bevelBox(w, h, d, c, glow);
+    m.position.set(x, y, z);
+    g.add(m);
+  };
+  for (let f = 0; f < floors; f++) {
+    const y = f * 3;
+    put(W, 3, 3, wall, 0, y + 1.5, 0);
+    put(W + .5, .3, 3.5, trim, 0, y + 3, 0);
+    for (let i = 0; i <= bays; i++) put(.4, 3, .4, trim, i * 3 - W / 2, y + 1.5, 1.5);
+    for (let i = 0; i < bays; i++) {
+      const x = i * 3 - W / 2 + 1.5;
+      put(1.5, 1.6, .2, trim, x, y + 1.6, 1.55);
+      put(1.15, 1.25, .2, windowColor, x, y + 1.6, 1.63, .2);
+    }
+  }
+  put(W + 1, .6, 4, roof, 0, floors * 3 + .45, 0);
+  return g;
+}
+`;
 
-LOOK:
-- ANIME style with Roblox R6 proportions, MeshToonMaterial (cel shading) and dark outlines.
-- Big spiky anime hair made of many tapered cones over a base cap.
-- Sharp anime eyes with angled brows and glowing irises.
-- Arms with shoulders, elbows, forearms and curled hands.
-- Fighters wear layered anime armor: chest plate, big shoulder guards, bracers, belt and boots, with glowing trim. They hold their weapon in the hand. A sword is anime style like the character: long blade, sharp tip, guard, wrapped handle, glowing edge. Name an empty object at its tip 'swordTip'.
-- Woven cloth texture on clothes: canvas color and bump maps with a crossed-thread pattern and soft fold shading.
-
-TECHNICAL:
-${RULES}
-- Do not return an update function.
-Reply with JavaScript only.`;
-
-const makeLibrary = code => `const makeCharacter = (() => {
+const makeLibrary = code => `${KIT}
+const makeCharacter = (() => {
 ${code}
 return makeCharacter;
 })();
 `;
-
-const characterCode = await writeCode('characters', characterPrompt, code => `${makeLibrary(code)}
-for (const name of ${JSON.stringify(names)}) {
-  const c = makeCharacter(name);
-  scene.add(c.group);
-  for (const e of ['neutral', 'happy', 'sad', 'angry', 'shocked']) c.setFace(e);
-  for (const a of ['idle', 'walk', 'run', 'attack', 'power', 'hurt', 'fall']) c.setPose(a, .5);
-  c.setMouth(1);
-}
-return function update() {};`, [0]);
 
 const scenePrompt = `You are a top Three.js animator. Write ALL the scenes of this 3D short film as one animation.
 TITLE: ${script.title}
@@ -191,7 +207,9 @@ ATTACKS (at the sfx times):
 
 WORLD (normal 3D, not anime):
 - Follow the mood of each scene: bright blue sky for calm scenes, dark sky with fog and colored rim lights for danger, strong emissive glow for powers. Faces must stay well lit. Colors: ${JSON.stringify(style.visual.palette)}. No trees, no grass.
-- Procedural buildings with tiers, pillars, windows and roofs; paths, stairs, props, distant low-poly shapes, instanced pebbles.
+- BUILDINGS ARE ALREADY MADE. Do not model or redefine them. scene.add(makeBuilding({floors, bays, wall, trim, roof, windowColor})); each floor and bay is 3 units, base at y=0, front faces +z. Vary the sizes and colors and keep them behind the characters.
+- Use bevelBox(w, h, d, color, glow) for every other box (stairs, props, platforms, pillars), never THREE.BoxGeometry.
+- Add paths, distant low-poly shapes and instanced pebbles.
 - Domain-warped noise for the moving clouds and the attack energy.
 
 TECHNICAL:
