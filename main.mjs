@@ -34,7 +34,7 @@ STORY IDEA: ${subject}
 STYLE GUIDE: ${JSON.stringify(guide)}
 Copy the hook, beats, tone, sentence style and ending of the style guide, but with a new story about the idea.
 The first line is spoken by the narrator and follows this formula exactly: ${style.hook.formula}
-About ${Math.round(seconds * style.script_rules.words_per_second)} spoken words in total. Every scene is in bright daytime, even if the style guide says dark.
+About ${Math.round(seconds * style.script_rules.words_per_second)} spoken words in total. Start in daylight, turn dark when the danger comes, and end with a glowing reveal.
 Speakers allowed: ${Object.keys(voices).join(', ')}.
 Sound effects allowed: swing, hit, boom, roar, power, win. "at" is the moment inside the scene from 0 to 1.
 "cast" lists every character seen on screen. A character who speaks uses the speaker name. Narrator and system are not characters.
@@ -190,7 +190,7 @@ ATTACKS (at the sfx times):
 - No ground cracks, no debris, no camera shake.
 
 WORLD (normal 3D, not anime):
-- Always bright daytime with a blue sky, sun and shadows. Colors: ${JSON.stringify(style.visual.palette)}. No trees, no grass.
+- Follow the mood of each scene: bright blue sky for calm scenes, dark sky with fog and colored rim lights for danger, strong emissive glow for powers. Faces must stay well lit. Colors: ${JSON.stringify(style.visual.palette)}. No trees, no grass.
 - Procedural buildings with tiers, pillars, windows and roofs; paths, stairs, props, distant low-poly shapes, instanced pebbles.
 - Domain-warped noise for the moving clouds and the attack energy.
 
